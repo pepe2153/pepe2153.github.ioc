@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Memorice + Sopa de Letras</title>
+<style>
+:root{
+  --bg:#f8c9d4;
+  --card-front:#ffd6e1;
+  --card-back:#d63384;
+  --accent:#9b0950;
+  --found:#f8a1c4;
+  --selected:#f8a1c4;
+}
+
+*{box-sizing:border-box;}
+body{font-family:Arial,sans-serif; margin:0; background:var(--bg); color:#2b0a1a; min-height:100vh;}
+header{display:flex;justify-content:center;align-items:center;padding:20px;}
+h1{margin:0;color:var(--accent);}
+.container{max-width:1100px;margin:0 auto;padding:20px;}
+.tabs{display:flex;gap:8px;margin-bottom:16px;justify-content:center;}
+.tab{padding:8px 12px;border-radius:10px;cursor:pointer;background:transparent;border:1px solid transparent;color:var(--accent);font-weight:600;}
+.tab.active{background:var(--card-front);border-color:var(--accent);}
+.btn{background:var(--card-front);border:1px solid var(--accent);padding:8px 12px;border-radius:10px;cursor:pointer;color:var(--accent);font-weight:600;}
+.btn.primary{background:var(--card-back);color:#fff;border:0;}
+.stats{display:flex;gap:12px;align-items:center;margin-left:auto;color:var(--accent);font-weight:600;}
+.tabPane{display:none;}
+.tabPane.active{display:block;}
+
+/* Memorice */
+.grid{display:grid;gap:12px;justify-content:center;grid-template-columns:repeat(4,120px);}
+.card{width:120px;height:120px;border-radius:10px;perspective:900px;cursor:pointer;}
+.cardInner{position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform .45s cubic-bezier(.2,.9,.3,1);}
+.card.flipped .cardInner{transform:rotateY(180deg);}
+.face{position:absolute;inset:0;border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;backface-visibility:hidden;text-align:center;padding:6px;}
+.front{background:var(--card-front);border:2px solid var(--accent);color:var(--accent);}
+.back{background:var(--card-back);color:#fff;transform:rotateY(180deg);}
+
+/* Sopa de letras */
+.wordsearch-wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;margin-top:12px;}
+.gridWS{display:grid;gap:4px;background:rgba(255,255,255,0.6);padding:12px;border-radius:12px;}
+.cell{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:6px;user-select:none;cursor:pointer;font-weight:700;color:var(--accent);}
+.cell.selected{background:var(--selected);}
+.cell.found{background:#d63384;color:#fff;}
+.word-list{display:flex;flex-direction:column;gap:6px;}
+.word-item{padding:6px 8px;border-radius:8px;background:var(--card-front);color:var(--accent);font-weight:600;}
+.word-item.found{text-decoration: line-through; color:#d63384;}
+h2{text-align:center;color:var(--accent);}
+.btn-back{margin-top:12px;display:block;width:100%;text-align:center;}
+.word-list-container{width:220px;}
+.word-list-title{font-weight:600;margin-bottom:8px;}
+</style>
+</head>
+<body>
+<header>
+<h1>Memorice + Sopa de Letras</h1>
+</header>
+<div class="container">
+  <div class="tabs">
+    <button class="tab active" data-tab="mem">Memorice</button>
+    <button class="tab" data-tab="sopa">Sopa de letras</button>
+  </div>
+
+  <div id="mem" class="tabPane active">
+    <div class="controls">
+      <button id="memStart" class="btn primary">Iniciar</button>
+      <button id="memReset" class="btn">Reiniciar</button>
+      <div class="stats">
+        <div>Movimientos: <span id="moves">0</span></div>
+        <div>Parejas: <span id="pairs">0</span></div>
+      </div>
+    </div>
+    <div id="memGrid" class="grid"></div>
+    <button id="memBack" class="btn btn-back">Volver al inicio</button>
+  </div>
+
+  <div id="sopa" class="tabPane">
+    <h2>Tipos de abusos</h2>
+    <div class="controls">
+      <button id="wsGenerate" class="btn primary">Generar</button>
+      <button id="wsReset" class="btn">Reiniciar</button>
+    </div>
+    <div class="wordsearch-wrap">
+      <div id="wsGridContainer"></div>
+      <div class="word-list-container">
+        <div class="word-list-title">Palabras</div>
+        <div id="wordList" class="word-list"></div>
+      </div>
+    </div>
+    <button id="wsBack" class="btn btn-back">Volver al inicio</button>
+  </div>
+</div>
+
+<script>
+// ---------------- Tabs ----------------
+function showTab(tabId){
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tabPane').forEach(p => p.classList.remove('active'));
+  if(tabId){
+    document.querySelector(`.tab[data-tab='${tabId}']`).classList.add('active');
+    document.getElementById(tabId).classList.add('active');
+  }
+}
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => showTab(t.dataset.tab)));
+document.getElementById('memBack').addEventListener('click', () => showTab(null));
+document.getElementById('wsBack').addEventListener('click', () => showTab(null));
+
+// ---------------- MEMORICE ----------------
+const memGrid = document.getElementById('memGrid');
+const memStart = document.getElementById('memStart');
+const memReset = document.getElementById('memReset');
+const movesEl = document.getElementById('moves');
+const pairsEl = document.getElementById('pairs');
+
+const MEM_WORDS = ['PDI','Carabineros','Senama','Consultorios','Asilos','Fiscalía','Tribunales de Familia','Fono Familia'];
+let memState = { board: [], flipped: [], firstPick:null, secondPick:null, moves:0, pairs:0, lock:false };
+
+function buildMem(){
+  const pairs = [...MEM_WORDS,...MEM_WORDS];
+  for(let i=pairs.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [pairs[i], pairs[j]] = [pairs[j], pairs[i]];
+  }
+  memState.board = pairs;
+  memState.flipped = Array(pairs.length).fill(false);
+  memState.firstPick = null; memState.secondPick=null;
+  memState.moves = 0; memState.pairs = 0; memState.lock=false;
+  movesEl.textContent='0'; pairsEl.textContent='0';
+  renderMem();
+  document.querySelectorAll('.card').forEach(c=>c.classList.add('flipped'));
+  setTimeout(()=>document.querySelectorAll('.card').forEach(c=>c.classList.remove('flipped')),3000);
+}
+
+function renderMem(){
+  memGrid.innerHTML='';
+  memGrid.style.gridTemplateColumns='repeat(4,120px)';
+  memState.board.forEach((word,i)=>{
+    const card = document.createElement('div'); card.className='card';
+    if(memState.flipped[i]) card.classList.add('flipped');
+    const inner=document.createElement('div'); inner.className='cardInner';
+    const front=document.createElement('div'); front.className='face front'; front.textContent='?';
+    const back=document.createElement('div'); back.className='face back'; back.textContent=word;
+    inner.appendChild(front); inner.appendChild(back); card.appendChild(inner);
+    card.addEventListener('click', ()=>onCardClick(i,card));
+    memGrid.appendChild(card);
+  });
+}
+
+function onCardClick(i,cardEl){
+  if(memState.lock || memState.flipped[i]) return;
+  memState.flipped[i]=true; cardEl.classList.add('flipped');
+  if(memState.firstPick===null){ memState.firstPick=i; return; }
+  memState.secondPick=i; memState.moves++; movesEl.textContent=memState.moves; memState.lock=true;
+  if(memState.board[memState.firstPick]===memState.board[memState.secondPick]){
+    memState.pairs++; pairsEl.textContent=memState.pairs;
+    memState.firstPick=null; memState.secondPick=null; memState.lock=false;
+    if(memState.pairs===memState.board.length/2) setTimeout(()=>alert('¡Ganaste el memorice!'),300);
+  } else {
+    setTimeout(()=>{
+      memState.flipped[memState.firstPick]=false; memState.flipped[memState.secondPick]=false;
+      const cards=memGrid.children;
+      cards[memState.firstPick].classList.remove('flipped');
+      cards[memState.secondPick].classList.remove('flipped');
+      memState.firstPick=null; memState.secondPick=null; memState.lock=false;
+    },700);
+  }
+}
+
+memStart.addEventListener('click',buildMem);
+memReset.addEventListener('click',()=>{
+  memState={board:[],flipped:[],firstPick:null,secondPick:null,moves:0,pairs:0,lock:false};
+  memGrid.innerHTML=''; movesEl.textContent='0'; pairsEl.textContent='0';
+});
+buildMem();
+
+// ---------------- SOPA DE LETRAS ESTABLE Y TACHADO ----------------
+const wsGridContainer=document.getElementById('wsGridContainer');
+const wordListEl=document.getElementById('wordList');
+const wsReset=document.getElementById('wsReset');
+
+const WS_WORDS=['FISICO','PSICOLOGICO','NEGLIGENCIA','ABANDONO','SOCIETARIO','PATRIMONIAL','SEXUAL'];
+const DIRECTIONS=[{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1},{dx:1,dy:1},{dx:1,dy:-1},{dx:-1,dy:1},{dx:-1,dy:-1}];
+let ws={size:14,grid:[],placed:[],words:WS_WORDS, generated:false};
+
+function randomLetter(){ return 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.floor(Math.random()*26)]; }
+
+function generateGrid(size){
+  ws.size=size;
+  ws.grid=Array.from({length:size}, ()=>Array.from({length:size}, ()=> ' '));
+  ws.placed=[];
+}
+
+function placeWord(word){
+  const s=ws.size;
+  word = word.toUpperCase();
+  for(let attempt=0; attempt<200; attempt++){
+    const dir = DIRECTIONS[Math.floor(Math.random()*DIRECTIONS.length)];
+    const x = Math.floor(Math.random()*s);
+    const y = Math.floor(Math.random()*s);
+    const endX = x + dir.dx*(word.length-1);
+    const endY = y + dir.dy*(word.length-1);
+    if(endX<0 || endX>=s || endY<0 || endY>=s) continue;
+    let ok=true, coords=[];
+    for(let i=0;i<word.length;i++){
+      const nx=x+dir.dx*i, ny=y+dir.dy*i;
+      if(ws.grid[ny][nx]===' '||ws.grid[ny][nx]===word[i]) coords.push([nx,ny]);
+      else { ok=false; break; }
+    }
+    if(!ok) continue;
+    for(let i=0;i<word.length;i++){ const [nx,ny]=coords[i]; ws.grid[ny][nx]=word[i]; }
+    ws.placed.push({word,coords});
+    return true;
+  }
+  return false;
+}
+
+function fillGrid(){
+  for(let y=0;y<ws.size;y++)
+    for(let x=0;x<ws.size;x++)
+      if(ws.grid[y][x]===' ') ws.grid[y][x]=randomLetter();
+}
+
+function renderWS(){
+  wsGridContainer.innerHTML='';
+  const gridEl=document.createElement('div');
+  gridEl.className='gridWS';
+  gridEl.style.gridTemplateColumns=`repeat(${ws.size},36px)`;
+  for(let y=0;y<ws.size;y++){
+    for(let x=0;x<ws.size;x++){
+      const c=document.createElement('div');
+      c.className='cell';
+      c.dataset.x=x; c.dataset.y=y;
+      c.textContent=ws.grid[y][x];
+      c.addEventListener('click',()=>onCellClick(c));
+      gridEl.appendChild(c);
+    }
+  }
+  wsGridContainer.appendChild(gridEl);
+
+  wordListEl.innerHTML='';
+  ws.words.forEach(w=>{
+    const it=document.createElement('div');
+    it.className='word-item';
+    it.textContent=w;
+    wordListEl.appendChild(it);
+  });
+}
+
+function onCellClick(cell){
+  cell.classList.toggle('selected');
+  checkWords();
+}
+
+function checkWords(){
+  ws.placed.forEach(wordObj=>{
+    const {coords, word} = wordObj;
+    if(coords.every(([x,y])=>{
+      const c = document.querySelector(`.cell[data-x='${x}'][data-y='${y}']`);
+      return c.classList.contains('selected');
+    })){
+      coords.forEach(([x,y])=>{
+        const c = document.querySelector(`.cell[data-x='${x}'][data-y='${y}']`);
+        c.classList.add('found');
+      });
+      // tachar palabra en lista
+      const wEl = Array.from(wordListEl.children).find(el=>el.textContent===word);
+      if(wEl) wEl.classList.add('found');
+    }
+  });
+}
+
+// ---------- BOTON REINICIAR SOLO DESELECCIONA ----------
+wsReset.addEventListener('click', ()=>{
+  document.querySelectorAll('.cell').forEach(c=>{
+    c.classList.remove('selected');
+  });
+});
+
+// ---------- GENERAR AL CARGAR PAGINA UNA VEZ ----------
+document.addEventListener('DOMContentLoaded', ()=>{
+  if(!ws.generated){
+    generateGrid(14);
+    ws.words.forEach(w=>placeWord(w));
+    fillGrid();
+    renderWS();
+    ws.generated=true;
+  }
+});
+
+// ---------- GENERAR (NO CAMBIA) ----------
+document.getElementById('wsGenerate').addEventListener('click', ()=>{
+  // solo renderiza de nuevo, no genera nuevas letras
+  renderWS();
+});
+</script>
+</body>
+</html>
+nnnnn
